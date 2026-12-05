@@ -2,7 +2,8 @@
 sends paced LampArray frames to the monitor.
 
 Hardware facts this relies on (Evnia 27M2N8500 firmware):
-- every HID report takes ~6 ms to be processed (8 LEDs per report);
+- every HID report takes a few ms to be processed (8 LEDs per report; ~6 ms
+  on early firmware, 2-4 ms now), so report times are measured, not assumed;
 - frames latched sooner than MinUpdateInterval (20 ms) after the previous
   one are dropped, so frames are paced to at most 50 fps;
 - packets arriving right after a frame was latched are dropped as well, so
@@ -10,7 +11,6 @@ Hardware facts this relies on (Evnia 27M2N8500 firmware):
 """
 import ctypes
 import logging
-import math
 import threading
 import time
 
@@ -23,12 +23,15 @@ from .hidlamp import LampArray
 log = logging.getLogger(__name__)
 
 VID, PID = 0x0CF2, 0xB207
-PACKET_S = 0.006
+LATCH_MARGIN_S = 0.0002  # USB transfers snap to 1 ms slots; this keeps frames from landing at 19 ms
+WAKE_EARLY_S = 0.002     # how long before a frame's slot the loop may start sending it
 THRESHOLD = 3.0  # ignore changes smaller than this (sum of RGB deltas)
 # Packets sent right after a frame was latched are dropped too, so a frame
 # that needs 4 packets back to back loses LEDs. 2 packets (the 16 LEDs that
 # changed most) per 20 ms frame stays clear of that and keeps 50 fps.
 MAX_PACKETS = 2
+MUSIC_ATTACK = 0.25  # music eases up this much faster than down, so beats keep their punch
+MUSIC_FLOOR = 2.0    # eased music fades never reach exactly 0; below this the LEDs go off
 
 MODES = {
     "screen": "Follow screen",
@@ -103,6 +106,7 @@ class Engine(threading.Thread):
         self.shown = np.zeros((n, 3))
         self.sent = np.full((n, 3), -1000.0)
         self.last_complete = 0.0
+        self.report_s = 0.001  # low estimate of one HID report's duration, learnt while sending
         self.autonomous = None
         log.info("connected: %d LEDs", n)
         return True
@@ -132,7 +136,7 @@ class Engine(threading.Thread):
             self.audio = None
 
     def _sync_sources(self, mode, s):
-        want_screen = mode == "screen"
+        want_screen = mode == "screen" or (mode == "music" and s["music_style"] == "screen")
         if self.screen and (not want_screen or self.screen.output != s["output"]):
             self.screen.close()
             self.screen = None
@@ -174,8 +178,10 @@ class Engine(threading.Thread):
         if mode == "music":
             if not self.audio:
                 return np.zeros((n, 3)), 0.1
-            cols = self.audio.colors(self.uv, s["music_style"], s["music_sensitivity"], color, t, dt)
-            return cols, 0.0
+            screen = self.screen.colors(s["saturation"]) if self.screen else None
+            cols = self.audio.colors(self.uv, s["music_style"], s["music_trigger"], s["music_sensitivity"],
+                                     color, t, dt, screen)
+            return cols, s["music_smoothing_ms"] / 1000
         if mode == "static":
             return np.tile(color, (n, 1)), 0.08
         if mode == "effect":
@@ -184,8 +190,10 @@ class Engine(threading.Thread):
 
     # --- sending -----------------------------------------------------------
     def _send(self, out):
-        """Send the LEDs that differ from what the monitor shows, paced so that
-        UpdateComplete frames are at least MinUpdateInterval apart."""
+        """Send the LEDs that differ from what the monitor shows. The latching
+        (UpdateComplete) report of each frame is held back until it will land
+        MinUpdateInterval after the previous one, using measured report
+        times, since how long a report takes varies between firmwares."""
         err = np.abs(out - self.sent).sum(1)
         # an LED that should be off but isn't always gets sent
         err[(out.max(1) == 0) & (self.sent.max(1) > 0)] = np.inf
@@ -194,11 +202,18 @@ class Engine(threading.Thread):
         if not order:
             return False
         packets = -(-len(order) // self.slots)
-        if time.perf_counter() + (packets - 1) * PACKET_S - self.last_complete < self.min_interval:
+        # the device latches when the last report arrives (~ when the call returns)
+        final_start = self.last_complete + self.min_interval + LATCH_MARGIN_S - self.report_s
+        # start early enough that the earlier reports are done by then, but
+        # not so early that we would wait long holding stale colours
+        if time.perf_counter() + (packets - 1) * self.report_s < final_start - WAKE_EARLY_S:
             return False
         rgb = np.clip(np.rint(out[order]), 0, 255).astype(int)
-        self.dev.update([(int(i), tuple(int(c) for c in rgb[k])) for k, i in enumerate(order)])
-        self.last_complete = time.perf_counter() - PACKET_S  # when the last packet started
+        t0, t1 = self.dev.update([(int(i), tuple(int(c) for c in rgb[k])) for k, i in enumerate(order)],
+                                 final_not_before=final_start)
+        # a low estimate of report time errs towards latching late, never early
+        self.report_s = min(self.report_s * 1.02, t1 - t0)
+        self.last_complete = t1
         self.sent[order] = rgb
         return True
 
@@ -255,10 +270,14 @@ class Engine(threading.Thread):
             if tau <= 0:
                 self.shown = target
             else:
-                self.shown = self.shown + (target - self.shown) * (1 - math.exp(-dt / tau))
+                if mode == "music":
+                    tau = np.where(target > self.shown, tau * MUSIC_ATTACK, tau)
+                self.shown = self.shown + (target - self.shown) * (1 - np.exp(-dt / tau))
             out = self.shown
             if mode == "screen":
                 out = apply_black_level(out, s["black_level"])
+            elif mode == "music":
+                out = apply_black_level(out, MUSIC_FLOOR)
 
             if self._send(out):
                 frames += 1
@@ -268,7 +287,7 @@ class Engine(threading.Thread):
             if now - t_stat >= 1:
                 fps = frames / (now - t_stat)
                 frames, t_stat = 0, now
-                if mode == "screen" and self.screen_error is not None:
+                if mode in ("screen", "music") and self.screen_error is not None:
                     self.status = f"Can't capture display {self.screen_error}"
                 elif mode == "music" and self.audio_error:
                     self.status = "Music: no audio output found"

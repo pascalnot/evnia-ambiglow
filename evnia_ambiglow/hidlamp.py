@@ -7,6 +7,7 @@ Ambiglow. Report layout is resolved at runtime through the HID parser
 import ctypes
 import ctypes.wintypes as wt
 import struct
+import time
 
 hid = ctypes.WinDLL("hid.dll")
 k32 = ctypes.WinDLL("kernel32.dll", use_last_error=True)
@@ -273,10 +274,14 @@ class LampArray:
         """colors: list of (r, g, b), one per lamp id 0..N-1."""
         self.update(list(enumerate(colors)))
 
-    def update(self, lamps):
+    def update(self, lamps, final_not_before=None):
         """lamps: [(lamp_id, (r, g, b))]. Sent in as few LampMultiUpdate reports
         as possible; only the last has UpdateComplete, so the device latches
-        them all at once. Each report costs ~6 ms on the Evnia firmware."""
+        them all at once.
+
+        final_not_before: perf_counter time before which the last (latching)
+        report is held back, so frames can be paced exactly.
+        Returns (start, end) perf_counter times of that last report."""
         rid, slots, length = self._multi_layout()
         n = len(lamps)
         for start in range(0, n, slots):
@@ -292,8 +297,12 @@ class LampArray:
                 buf[o:o + 4] = bytes((r, g, b, self.intensity))
                 o += 4
             raw = (ctypes.c_ubyte * length).from_buffer(buf)
+            if last and final_not_before is not None:
+                _wait_until(final_not_before)
+            t_start = time.perf_counter()
             if not hid.HidD_SetFeature(self.h, raw, length):
                 raise OSError(f"HidD_SetFeature failed ({ctypes.get_last_error()})")
+        return t_start, time.perf_counter()
 
     def describe(self):
         names = {INPUT: "input", OUTPUT: "output", FEATURE: "feature"}
@@ -308,6 +317,16 @@ class LampArray:
                              f"bits={vc.BitSize:2} count={vc.ReportCount:3} link=0x{vc.LinkUsage:02X} "
                              f"range=[{vc.LogicalMin},{vc.LogicalMax}]")
         return "\n".join(lines)
+
+
+def _wait_until(deadline):
+    """Sleep, then spin for the last ~2 ms: time.sleep alone is only ~1.5 ms exact."""
+    while True:
+        left = deadline - time.perf_counter()
+        if left <= 0:
+            return
+        if left > 0.002:
+            time.sleep(left - 0.002)
 
 
 def _pack_bits(values, bitsize, count, nbytes):

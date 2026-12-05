@@ -7,7 +7,9 @@ feels laggy. This app drives the 30 Ambiglow LEDs directly over USB at
 **50 fps**, the most the monitor's firmware accepts, from a small tray app:
 
 - **Follow screen**: the LEDs mirror the colours at the edges of your screen
-- **Music**: reacts to whatever your PC is playing (spectrum or pulse)
+- **Music**: reacts to whatever your PC is playing (spectrum, or a pulse in a
+  rainbow, your own colour or the colours on your screen), to
+  everything, only the bass, or only the beats
 - **Static color** and **effects** (rainbow, breathing, color cycle, wave)
 - **Monitor default** hands the LEDs back to the monitor's own Ambiglow
 - Brightness, saturation, smoothing, black level, effect speed, music sensitivity
@@ -69,12 +71,15 @@ straightforward implementation:
    multi-update reports with a higher intensity byte (such as 255) are ignored.
    Range updates tolerate 255, which makes this confusing to debug. Found by
    tracing Windows Dynamic Lighting's USB traffic (`tools/capture.ps1`).
-2. **6 ms per report.** The firmware takes 6.0 ms to process each report, range
-   or multi.
+2. **A few ms per report.** The firmware took 6.0 ms per report (range or
+   multi) when this was written; on later setups it is 2-4 ms. The engine
+   measures it instead of assuming a fixed time, because a wrong guess sends
+   frames early and the firmware drops them (see 3).
 3. **Frames faster than 20 ms are dropped.** A frame (a report with the
    UpdateComplete flag) latched sooner than MinUpdateInterval after the previous
    one is discarded, and so are packets arriving right after a frame was
-   latched. The engine therefore sends one frame every 20 ms with at most 2
+   latched. The engine therefore holds back each frame's last report until
+   it lands 20 ms after the previous one, and sends one frame every 20 ms with at most 2
    reports (the 16 LEDs that changed most). Sending 4 reports back to back
    looks choppy.
 

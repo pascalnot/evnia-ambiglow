@@ -11,7 +11,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageTk
 
 from . import __version__, autostart
-from .audio import STYLES
+from .audio import STYLES, TRIGGERS
 from .effects import EFFECTS
 from .engine import MODES, Engine
 from .settings import Settings, app_dir
@@ -111,10 +111,13 @@ class App:
         self._scale(f, "Speed", "effect_speed", 10, 300, 100, "{:.1f}x", shown_scale=0.01)
 
         f = self.frames["music"] = ttk.LabelFrame(main, text="Music", padding=8)
+        self._choice(f, "React to", "music_trigger", TRIGGERS)
         self._choice(f, "Style", "music_style", STYLES)
         self._scale(f, "Sensitivity", "music_sensitivity", 30, 300, 100, "{:.1f}x", shown_scale=0.01)
-        ttk.Label(f, text="Reacts to whatever your PC is playing (default output device).",
-                  foreground="#888").pack(anchor="w", pady=(4, 0))
+        self._scale(f, "Smoothness", "music_smoothing_ms", 0, 200, 1, "{:.0f} ms")
+        ttk.Label(f, text="Reacts to whatever your PC is playing (default output device).\n"
+                          "Screen colors use the display and saturation set under Follow screen.",
+                  foreground="#888", justify="left").pack(anchor="w", pady=(4, 0))
 
         self.frame_anchor = ttk.Frame(main)
         self.frame_anchor.pack(fill="x")

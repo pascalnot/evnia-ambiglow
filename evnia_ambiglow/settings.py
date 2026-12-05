@@ -16,7 +16,9 @@ DEFAULTS = {
     "effect": "rainbow",       # rainbow | breathing | cycle | wave
     "effect_speed": 1.0,
     "music_style": "spectrum", # spectrum | pulse | color
+    "music_trigger": "all",    # all | bass | beat
     "music_sensitivity": 1.0,
+    "music_smoothing_ms": 60.0,
 }
 
 

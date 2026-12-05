@@ -209,7 +209,9 @@ class LampArray:
         self._set(rtype, buf, U_AUTONOMOUS, 1 if on else 0)
         self._send(rtype, buf)
 
-    def set_range(self, start, end, rgb, intensity=255):
+    def set_range(self, start, end, rgb, intensity=255, final_not_before=None):
+        """Lamps start..end all to one colour in a single report, which
+        latches at once. Returns (start, end) perf_counter times of the send."""
         rtype, rid, _ = self.locate(U_ID_START)
         buf = self._new(rtype, rid)
         self._set(rtype, buf, U_UPDATE_FLAGS, FLAG_UPDATE_COMPLETE)
@@ -217,7 +219,11 @@ class LampArray:
         self._set(rtype, buf, U_ID_END, end)
         for u, v in zip((U_RED, U_GREEN, U_BLUE, U_INTENSITY), (*rgb, intensity)):
             self._set(rtype, buf, u, v)
+        if final_not_before is not None:
+            _wait_until(final_not_before)
+        t_start = time.perf_counter()
         self._send(rtype, buf)
+        return t_start, time.perf_counter()
 
     def multi_slots(self):
         return self._multi_layout()[1]

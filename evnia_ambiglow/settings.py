@@ -19,7 +19,9 @@ DEFAULTS = {
     "music_trigger": "all",    # all | bass | beat
     "music_sensitivity": 1.0,
     "music_smoothing_ms": 60.0,
+    "music_saturation": 1.0,
     "cover_fade_s": 2.0,       # album cover mode / music style: fade between covers
+    "cover_saturation": 1.3,   # album cover mode
 }
 
 

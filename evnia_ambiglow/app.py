@@ -108,6 +108,7 @@ class App:
 
         f = self.frames["cover"] = ttk.LabelFrame(main, text="Album cover", padding=8)
         self._scale(f, "Fade time", "cover_fade_s", 0, 100, 10, "{:.1f} s", shown_scale=0.1)
+        self._scale(f, "Saturation", "cover_saturation", 0, 300, 100, "{:.0f}%")
         ttk.Label(f, text="The main color of the cover of whatever is playing (Spotify, your\n"
                           "browser etc.), fading into the next one. Also used by the music\n"
                           "style \"Pulse (album cover)\". The picked color is used while\n"
@@ -123,6 +124,7 @@ class App:
         self._choice(f, "Style", "music_style", STYLES)
         self._scale(f, "Sensitivity", "music_sensitivity", 30, 300, 100, "{:.1f}x", shown_scale=0.01)
         self._scale(f, "Smoothness", "music_smoothing_ms", 0, 200, 1, "{:.0f} ms")
+        self._scale(f, "Saturation", "music_saturation", 0, 300, 100, "{:.0f}%")
         ttk.Label(f, text="Reacts to whatever your PC is playing (default output device).\n"
                           "Album cover: the cover's main color from Spotify, your browser etc.\n"
                           "(the picked color while nothing with a cover is playing).",

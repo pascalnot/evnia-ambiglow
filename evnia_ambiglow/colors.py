@@ -30,3 +30,18 @@ def apply_black_level(cols, level):
     peak = cols.max(1, keepdims=True)
     scaled = np.clip(peak - level, 0, None) * 255.0 / (255.0 - level)
     return cols * (scaled / np.maximum(peak, 1e-6))
+
+
+def saturate(cols, amount):
+    """Scale each colour's HSV saturation by `amount` (capped at full), keeping
+    hue and brightness. cols: (..., 3) in 0..255."""
+    if amount == 1:
+        return cols
+    cols = np.asarray(cols, float)
+    hi = cols.max(-1, keepdims=True)
+    lo = cols.min(-1, keepdims=True)
+    sat = np.where(hi > 0, (hi - lo) / np.maximum(hi, 1e-6), 0)
+    new_lo = hi * (1 - np.clip(sat * amount, 0, 1))
+    # stretch every channel away from the brightest one by the same factor
+    k = np.where(hi > lo, (hi - new_lo) / np.maximum(hi - lo, 1e-6), 0)
+    return hi - (hi - cols) * k

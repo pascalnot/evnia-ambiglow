@@ -7,7 +7,9 @@ Hardware facts this relies on (Evnia 27M2N8500 firmware):
 - frames latched sooner than MinUpdateInterval (20 ms) after the previous
   one are dropped, so frames are paced to at most 50 fps;
 - packets arriving right after a frame was latched are dropped as well, so
-  frames carry at most 2 packets (16 LEDs, most-changed first).
+  a frame's reports must all fit late in its 20 ms slot: all 30 LEDs when
+  reports are fast, else the 16 most-changed; one colour everywhere goes
+  out as a single range report.
 """
 import ctypes
 import logging
@@ -17,7 +19,7 @@ import time
 import numpy as np
 
 from . import effects
-from .colors import apply_black_level, hex_to_rgb
+from .colors import apply_black_level, hex_to_rgb, saturate
 from .hidlamp import LampArray
 
 log = logging.getLogger(__name__)
@@ -30,6 +32,11 @@ THRESHOLD = 3.0  # ignore changes smaller than this (sum of RGB deltas)
 # that needs 4 packets back to back loses LEDs. 2 packets (the 16 LEDs that
 # changed most) per 20 ms frame stays clear of that and keeps 50 fps.
 MAX_PACKETS = 2
+# ...but that was with 6 ms reports. With fast reports, the earlier reports of
+# a frame still arrive well after the previous latch, so all LEDs fit in one
+# frame as long as they take no longer than this. Updating only half the LEDs
+# per frame made pulses and moving content stutter.
+EARLY_REPORTS_BUDGET_S = 0.008
 MUSIC_ATTACK = 0.25  # music eases up this much faster than down, so beats keep their punch
 MUSIC_FLOOR = 2.0    # eased music fades never reach exactly 0; below this the LEDs go off
 
@@ -199,10 +206,10 @@ class Engine(threading.Thread):
             cover = self.cover.blend(None, s["cover_fade_s"]) if self.cover else None
             cols = self.audio.colors(self.uv, s["music_style"], s["music_trigger"], s["music_sensitivity"],
                                      color, t, dt, cover)
-            return cols, s["music_smoothing_ms"] / 1000
+            return saturate(cols, s["music_saturation"]), s["music_smoothing_ms"] / 1000
         if mode == "cover":
             cols = self.cover.blend(color, s["cover_fade_s"]) if self.cover else color
-            return np.tile(cols, (n, 1)), 0.05
+            return np.tile(saturate(cols, s["cover_saturation"]), (n, 1)), 0.05
         if mode == "static":
             return np.tile(color, (n, 1)), 0.08
         if mode == "effect":
@@ -225,19 +232,32 @@ class Engine(threading.Thread):
         # an LED that should be off but isn't always gets sent
         err[(out.max(1) == 0) & (self.sent.max(1) > 0)] = np.inf
         ranked = [i for i in np.argsort(-err) if err[i] > THRESHOLD]
-        order = sorted(ranked[:MAX_PACKETS * self.slots])
-        if not order:
+        if not ranked:
             return False
-        packets = -(-len(order) // self.slots)
+        rgb_all = np.clip(np.rint(out), 0, 255).astype(int)
+        if (rgb_all == rgb_all[0]).all():
+            # one colour everywhere (pulses, album cover, static): a single
+            # range report updates every LED at once
+            return self._send_frame(None, rgb_all, 1)
+        max_packets = max(MAX_PACKETS, 1 + int(EARLY_REPORTS_BUDGET_S / self.report_s))
+        order = sorted(ranked[:max_packets * self.slots])
+        return self._send_frame(order, rgb_all[order], -(-len(order) // self.slots))
+
+    def _send_frame(self, order, rgb, packets):
+        """order None: rgb[0] goes to every LED with one range report."""
         # the device latches when the last report arrives (~ when the call returns)
         final_start = self.last_complete + self.min_interval + LATCH_MARGIN_S - self.report_s
         # start early enough that the earlier reports are done by then, but
         # not so early that we would wait long holding stale colours
         if time.perf_counter() + (packets - 1) * self.report_s < final_start - WAKE_EARLY_S:
             return False
-        rgb = np.clip(np.rint(out[order]), 0, 255).astype(int)
-        t0, t1 = self.dev.update([(int(i), tuple(int(c) for c in rgb[k])) for k, i in enumerate(order)],
-                                 final_not_before=final_start)
+        if order is None:
+            t0, t1 = self.dev.set_range(0, len(rgb) - 1, tuple(int(c) for c in rgb[0]),
+                                        final_not_before=final_start)
+            order = slice(None)
+        else:
+            t0, t1 = self.dev.update([(int(i), tuple(int(c) for c in rgb[k])) for k, i in enumerate(order)],
+                                     final_not_before=final_start)
         # a low estimate of report time errs towards latching late, never early
         self.report_s = min(self.report_s * 1.02, t1 - t0)
         self.last_complete = t1

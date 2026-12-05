@@ -14,7 +14,7 @@ feels laggy. This app drives the 30 Ambiglow LEDs directly over USB at
   (Spotify, browsers, media players), fading smoothly into the next one
 - **Static color** and **effects** (rainbow, breathing, color cycle, wave)
 - **Monitor default** hands the LEDs back to the monitor's own Ambiglow
-- Brightness, saturation, smoothing, black level, effect speed, music sensitivity
+- Brightness, saturation (screen, music and album cover), smoothing, black level, effect speed, music sensitivity
 - Black scenes turn the LEDs fully off
 - Start with Windows (in the tray)
 
@@ -81,9 +81,10 @@ straightforward implementation:
    UpdateComplete flag) latched sooner than MinUpdateInterval after the previous
    one is discarded, and so are packets arriving right after a frame was
    latched. The engine therefore holds back each frame's last report until
-   it lands 20 ms after the previous one, and sends one frame every 20 ms with at most 2
-   reports (the 16 LEDs that changed most). Sending 4 reports back to back
-   looks choppy.
+   it lands 20 ms after the previous one, so the frame's earlier reports
+   arrive late in the 20 ms slot. With fast reports all 30 LEDs (4 reports)
+   fit in every frame; with 6 ms reports only the 16 LEDs that changed most
+   do. When every LED has the same colour, one range report updates them all.
 
 The LEDs themselves switch instantly; there is no fading in the firmware.
 

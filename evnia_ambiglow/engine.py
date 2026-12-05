@@ -37,6 +37,7 @@ MODES = {
     "screen": "Follow screen",
     "music": "Music",
     "static": "Static color",
+    "cover": "Album cover",
     "effect": "Effect",
     "monitor": "Monitor default",
     "off": "Off",
@@ -172,7 +173,7 @@ class Engine(threading.Thread):
         if not want_audio:
             self.audio_error = None
 
-        want_cover = want_audio and s["music_style"] == "cover"
+        want_cover = mode == "cover" or (want_audio and s["music_style"] == "cover")
         if self.cover and not want_cover:
             self.cover.close()
             self.cover = None
@@ -195,15 +196,24 @@ class Engine(threading.Thread):
         if mode == "music":
             if not self.audio:
                 return np.zeros((n, 3)), 0.1
-            cover = self.cover.color if self.cover else None
+            cover = self.cover.blend(None, s["cover_fade_s"]) if self.cover else None
             cols = self.audio.colors(self.uv, s["music_style"], s["music_trigger"], s["music_sensitivity"],
                                      color, t, dt, cover)
             return cols, s["music_smoothing_ms"] / 1000
+        if mode == "cover":
+            cols = self.cover.blend(color, s["cover_fade_s"]) if self.cover else color
+            return np.tile(cols, (n, 1)), 0.05
         if mode == "static":
             return np.tile(color, (n, 1)), 0.08
         if mode == "effect":
             return effects.render(s["effect"], self.uv, t, s["effect_speed"], color), 0.0
         return np.zeros((n, 3)), 0.05  # off
+
+    def _cover_status(self):
+        text = self.cover.track or "nothing playing"
+        if self.cover.color is None:
+            text += " (no cover, using picked color)"
+        return text
 
     # --- sending -----------------------------------------------------------
     def _send(self, out):
@@ -309,12 +319,10 @@ class Engine(threading.Thread):
                 elif mode == "music" and self.audio_error:
                     self.status = "Music: no audio output found"
                 elif mode == "music" and self.audio:
-                    track = ""
-                    if self.cover:
-                        track = f" - {self.cover.track}" if self.cover.track else " - nothing playing"
-                        if self.cover.color is None:
-                            track += " (no cover, using picked color)"
+                    track = f" - {self._cover_status()}" if self.cover else ""
                     self.status = f"Music ({self.audio.name}){track} - {fps:.0f} fps"
+                elif mode == "cover":
+                    self.status = f"Album cover - {self._cover_status()}" if self.cover else                         "Album cover unavailable, run start.bat to update"
                 elif fps < 1 and mode in ("screen", "static", "off"):
                     self.status = f"{MODES[mode]} - active (nothing changing)"
                 else:

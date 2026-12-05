@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 
 DEFAULTS = {
-    "mode": "screen",          # screen | music | static | effect | monitor | off
+    "mode": "screen",          # screen | music | static | cover | effect | monitor | off
     "brightness": 1.0,         # 0..1, all modes
     "saturation": 1.25,        # screen mode
     "smoothing_ms": 20.0,      # screen mode easing time constant
@@ -19,6 +19,7 @@ DEFAULTS = {
     "music_trigger": "all",    # all | bass | beat
     "music_sensitivity": 1.0,
     "music_smoothing_ms": 60.0,
+    "cover_fade_s": 2.0,       # album cover mode / music style: fade between covers
 }
 
 

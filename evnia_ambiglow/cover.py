@@ -6,6 +6,7 @@ import colorsys
 import io
 import logging
 import threading
+import time
 
 import numpy as np
 from PIL import Image
@@ -80,11 +81,15 @@ async def _current_cover():
 
 class CoverSource:
     """Polls the media session in its own thread; .color is the current
-    cover's colour, or None when nothing with a cover is playing."""
+    cover's colour, or None when nothing with a cover is playing, and
+    blend() fades between covers."""
 
     def __init__(self):
         self.color = None
         self.track = None
+        self._from = None       # colour shown when the current one arrived
+        self._changed = 0.0     # perf_counter time it arrived
+        self._fade_s = 0.0      # fade time last asked for
         self._quit = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True, name="cover")
         self.thread.start()
@@ -95,14 +100,15 @@ class CoverSource:
             try:
                 cur = asyncio.run(_current_cover())
                 if cur is None:
-                    last_key, self.color, self.track = None, None, None
+                    last_key, self.track = None, None
+                    self._set(None)
                 elif cur[0] != last_key:
                     key, data = cur
                     self.track = f"{key[1]} - {key[3]}" if key[1] else key[3]
                     # the cover often arrives a moment after the title: keep the
                     # previous colour meanwhile and retry until it does
                     if data:
-                        self.color = dominant_color(data)
+                        self._set(dominant_color(data))
                         last_key = key
                         log.info("cover colour for %s: %s", self.track, self.color.round())
             except Exception as e:  # noqa: BLE001 - media apps come and go
@@ -110,6 +116,26 @@ class CoverSource:
                     last_error = repr(e)
                     log.warning("media session: %r", e, exc_info=True)
             self._quit.wait(POLL_S)
+
+    def _set(self, color):
+        if color is None and self.color is None:
+            return
+        self._from = self.blend(None, self._fade_s)  # mid-fade: continue from where it is
+        self._changed = time.perf_counter()
+        self.color = color
+
+    def blend(self, fallback, fade_s):
+        """The colour to show now: fades from the previous cover's colour to
+        the new one over fade_s seconds. fallback (the picked colour, or None)
+        stands in while there is no cover."""
+        self._fade_s = fade_s
+        new = self.color if self.color is not None else fallback
+        old = self._from if self._from is not None else fallback
+        if new is None or old is None or fade_s <= 0:
+            return new
+        x = min((time.perf_counter() - self._changed) / fade_s, 1.0)
+        x = x * x * (3 - 2 * x)  # smoothstep: eases in and out
+        return old + (new - old) * x
 
     def close(self):
         self._quit.set()

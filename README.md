@@ -10,6 +10,8 @@ feels laggy. This app drives the 30 Ambiglow LEDs directly over USB at
 - **Music**: reacts to whatever your PC is playing (spectrum, or a pulse in a
   rainbow, your own colour or the main colour of the album cover), to
   everything, only the bass, or only the beats
+- **Album cover**: the main colour of the cover of whatever is playing
+  (Spotify, browsers, media players), fading smoothly into the next one
 - **Static color** and **effects** (rainbow, breathing, color cycle, wave)
 - **Monitor default** hands the LEDs back to the monitor's own Ambiglow
 - Brightness, saturation, smoothing, black level, effect speed, music sensitivity

@@ -106,6 +106,14 @@ class App:
         self.swatch.pack(side="left", padx=(0, 8))
         ttk.Button(row, text="Pick color...", command=self._pick_color).pack(side="left")
 
+        f = self.frames["cover"] = ttk.LabelFrame(main, text="Album cover", padding=8)
+        self._scale(f, "Fade time", "cover_fade_s", 0, 100, 10, "{:.1f} s", shown_scale=0.1)
+        ttk.Label(f, text="The main color of the cover of whatever is playing (Spotify, your\n"
+                          "browser etc.), fading into the next one. Also used by the music\n"
+                          "style \"Pulse (album cover)\". The picked color is used while\n"
+                          "nothing with a cover is playing.",
+                  foreground="#888", justify="left").pack(anchor="w", pady=(4, 0))
+
         f = self.frames["effect"] = ttk.LabelFrame(main, text="Effect", padding=8)
         self._choice(f, "Effect", "effect", EFFECTS)
         self._scale(f, "Speed", "effect_speed", 10, 300, 100, "{:.1f}x", shown_scale=0.01)
@@ -164,7 +172,7 @@ class App:
 
     def _show_mode_frames(self):
         mode = self.settings.get("mode")
-        wanted = {"screen": ["screen"], "static": ["color"], "effect": ["effect", "color"],
+        wanted = {"screen": ["screen"], "static": ["color"], "cover": ["cover", "color"], "effect": ["effect", "color"],
                   "music": ["music", "color"]}.get(mode, [])
         for f in self.frames.values():
             f.pack_forget()

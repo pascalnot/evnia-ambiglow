@@ -58,6 +58,12 @@ class Settings:
         with self._lock:
             self._data[key] = value
 
+    def reset(self, keep=("mode",)):
+        """Back to the defaults, except the keys in `keep`."""
+        with self._lock:
+            kept = {k: self._data[k] for k in keep}
+            self._data = dict(DEFAULTS, **kept)
+
     def save(self):
         data = self.snapshot()
         tmp = self.path.with_suffix(".tmp")

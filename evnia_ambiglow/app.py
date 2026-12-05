@@ -64,7 +64,7 @@ class App:
     def _build(self):
         s = self.settings
         pad = {"padx": 12, "pady": 4}
-        main = ttk.Frame(self.root, padding=10)
+        main = self.main = ttk.Frame(self.root, padding=10)
         main.pack(fill="both")
 
         head = ttk.Frame(main)
@@ -140,6 +140,7 @@ class App:
                         command=self._autostart_changed).pack(side="left")
         ttk.Button(bottom, text="Quit", command=self.quit).pack(side="right")
         ttk.Button(bottom, text="Hide to tray", command=self.hide).pack(side="right", padx=6)
+        ttk.Button(bottom, text="Reset settings", command=self._reset).pack(side="right")
         self.bottom = bottom
         self._show_mode_frames()
 
@@ -199,6 +200,19 @@ class App:
         if hex_color:
             self.swatch.configure(bg=hex_color)
             self._set("color", hex_color)
+
+    def _reset(self):
+        if not messagebox.askyesno("Evnia Ambiglow", "Reset all settings to their defaults?\n"
+                                   "(The current mode and Start with Windows are kept.)", parent=self.root):
+            return
+        if self._save_job:
+            self.root.after_cancel(self._save_job)
+            self._save_job = None
+        self.settings.reset()
+        self.settings.save()
+        # rebuild the window so every slider shows its default again
+        self.main.destroy()
+        self._build()
 
     def _autostart_changed(self):
         try:

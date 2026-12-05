@@ -41,15 +41,32 @@ def dominant_color(data):
     return np.array(colorsys.hsv_to_rgb(h, s, 1.0)) * 255.0
 
 
+PLAYING = 4  # GlobalSystemMediaTransportControlsSessionPlaybackStatus.PLAYING
+
+
 async def _current_cover():
-    """(track key, cover bytes or None) of the current media session, or None."""
+    """(track key, cover bytes or None) of what is playing, or None.
+
+    Windows' "current" session is just the last one that changed, which may
+    be a paused browser tab without a cover, so every session is checked:
+    playing ones with a cover win, then any with a cover."""
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
     from winrt.windows.storage.streams import DataReader
 
-    session = (await Manager.request_async()).get_current_session()
-    if not session:
+    manager = await Manager.request_async()
+    current = manager.get_current_session()
+    best = None
+    for session in manager.get_sessions():
+        props = await session.try_get_media_properties_async()
+        info = session.get_playback_info()
+        playing = info is not None and info.playback_status == PLAYING
+        is_current = current is not None and session.source_app_user_model_id == current.source_app_user_model_id
+        rank = (playing, props.thumbnail is not None, is_current)
+        if best is None or rank > best[0]:
+            best = (rank, session, props)
+    if best is None:
         return None
-    props = await session.try_get_media_properties_async()
+    _, session, props = best
     key = (session.source_app_user_model_id, props.artist, props.album_title, props.title)
     if not props.thumbnail:
         return key, None
@@ -73,7 +90,7 @@ class CoverSource:
         self.thread.start()
 
     def _run(self):
-        last_key = None
+        last_key = last_error = None
         while not self._quit.is_set():
             try:
                 cur = asyncio.run(_current_cover())
@@ -81,14 +98,17 @@ class CoverSource:
                     last_key, self.color, self.track = None, None, None
                 elif cur[0] != last_key:
                     key, data = cur
-                    # the cover often arrives a moment after the title: retry until it does
-                    self.color = dominant_color(data) if data else None
                     self.track = f"{key[1]} - {key[3]}" if key[1] else key[3]
+                    # the cover often arrives a moment after the title: keep the
+                    # previous colour meanwhile and retry until it does
                     if data:
+                        self.color = dominant_color(data)
                         last_key = key
                         log.info("cover colour for %s: %s", self.track, self.color.round())
             except Exception as e:  # noqa: BLE001 - media apps come and go
-                log.debug("media session: %s", e)
+                if repr(e) != last_error:  # log each new problem once, not every second
+                    last_error = repr(e)
+                    log.warning("media session: %r", e, exc_info=True)
             self._quit.wait(POLL_S)
 
     def close(self):

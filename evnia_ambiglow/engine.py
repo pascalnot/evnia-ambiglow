@@ -309,7 +309,11 @@ class Engine(threading.Thread):
                 elif mode == "music" and self.audio_error:
                     self.status = "Music: no audio output found"
                 elif mode == "music" and self.audio:
-                    track = f" - {self.cover.track}" if self.cover and self.cover.track else ""
+                    track = ""
+                    if self.cover:
+                        track = f" - {self.cover.track}" if self.cover.track else " - nothing playing"
+                        if self.cover.color is None:
+                            track += " (no cover, using picked color)"
                     self.status = f"Music ({self.audio.name}){track} - {fps:.0f} fps"
                 elif fps < 1 and mode in ("screen", "static", "off"):
                     self.status = f"{MODES[mode]} - active (nothing changing)"

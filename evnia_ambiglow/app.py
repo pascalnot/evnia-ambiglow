@@ -116,7 +116,8 @@ class App:
         self._scale(f, "Sensitivity", "music_sensitivity", 30, 300, 100, "{:.1f}x", shown_scale=0.01)
         self._scale(f, "Smoothness", "music_smoothing_ms", 0, 200, 1, "{:.0f} ms")
         ttk.Label(f, text="Reacts to whatever your PC is playing (default output device).\n"
-                          "Screen colors use the display and saturation set under Follow screen.",
+                          "Album cover: the cover's main color from Spotify, your browser etc.\n"
+                          "(the picked color while nothing with a cover is playing).",
                   foreground="#888", justify="left").pack(anchor="w", pady=(4, 0))
 
         self.frame_anchor = ttk.Frame(main)

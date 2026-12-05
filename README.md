@@ -8,7 +8,7 @@ feels laggy. This app drives the 30 Ambiglow LEDs directly over USB at
 
 - **Follow screen**: the LEDs mirror the colours at the edges of your screen
 - **Music**: reacts to whatever your PC is playing (spectrum, or a pulse in a
-  rainbow, your own colour or the colours on your screen), to
+  rainbow, your own colour or the main colour of the album cover), to
   everything, only the bass, or only the beats
 - **Static color** and **effects** (rainbow, breathing, color cycle, wave)
 - **Monitor default** hands the LEDs back to the monitor's own Ambiglow

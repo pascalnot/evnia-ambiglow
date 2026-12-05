@@ -82,6 +82,8 @@ class Engine(threading.Thread):
         self.screen = None
         self.audio = None
         self.audio_error = None
+        self.cover = None
+        self.cover_error = False
         self.screen_error = None  # display index whose capture failed
 
     def stop(self):
@@ -134,9 +136,12 @@ class Engine(threading.Thread):
         if self.audio:
             self.audio.close()
             self.audio = None
+        if self.cover:
+            self.cover.close()
+            self.cover = None
 
     def _sync_sources(self, mode, s):
-        want_screen = mode == "screen" or (mode == "music" and s["music_style"] == "screen")
+        want_screen = mode == "screen"
         if self.screen and (not want_screen or self.screen.output != s["output"]):
             self.screen.close()
             self.screen = None
@@ -167,6 +172,18 @@ class Engine(threading.Thread):
         if not want_audio:
             self.audio_error = None
 
+        want_cover = want_audio and s["music_style"] == "cover"
+        if self.cover and not want_cover:
+            self.cover.close()
+            self.cover = None
+        if want_cover and not self.cover and not self.cover_error:
+            try:
+                from .cover import CoverSource
+                self.cover = CoverSource()
+            except ImportError as e:  # installed before the winrt packages were added
+                self.cover_error = True
+                log.warning("album cover unavailable (run start.bat to update): %s", e)
+
     def _mode_colors(self, mode, s, t, dt):
         """(colours, easing seconds) for the current mode, before brightness."""
         n = len(self.uv)
@@ -178,9 +195,9 @@ class Engine(threading.Thread):
         if mode == "music":
             if not self.audio:
                 return np.zeros((n, 3)), 0.1
-            screen = self.screen.colors(s["saturation"]) if self.screen else None
+            cover = self.cover.color if self.cover else None
             cols = self.audio.colors(self.uv, s["music_style"], s["music_trigger"], s["music_sensitivity"],
-                                     color, t, dt, screen)
+                                     color, t, dt, cover)
             return cols, s["music_smoothing_ms"] / 1000
         if mode == "static":
             return np.tile(color, (n, 1)), 0.08
@@ -287,12 +304,13 @@ class Engine(threading.Thread):
             if now - t_stat >= 1:
                 fps = frames / (now - t_stat)
                 frames, t_stat = 0, now
-                if mode in ("screen", "music") and self.screen_error is not None:
+                if mode == "screen" and self.screen_error is not None:
                     self.status = f"Can't capture display {self.screen_error}"
                 elif mode == "music" and self.audio_error:
                     self.status = "Music: no audio output found"
                 elif mode == "music" and self.audio:
-                    self.status = f"Music ({self.audio.name}) - {fps:.0f} fps"
+                    track = f" - {self.cover.track}" if self.cover and self.cover.track else ""
+                    self.status = f"Music ({self.audio.name}){track} - {fps:.0f} fps"
                 elif fps < 1 and mode in ("screen", "static", "off"):
                     self.status = f"{MODES[mode]} - active (nothing changing)"
                 else:

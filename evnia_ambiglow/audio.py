@@ -16,7 +16,7 @@ STYLES = {
     "spectrum": "Spectrum",
     "pulse": "Pulse",
     "color": "Pulse (static color)",
-    "screen": "Pulse (screen colors)",
+    "cover": "Pulse (album cover)",
 }
 
 TRIGGERS = {
@@ -36,19 +36,6 @@ BEAT_AVG_S = 0.5        # how long "recent" is, so a sustained bassline doesn't 
 BEAT_HOLDOFF_S = 0.13   # minimum time between two beats
 BEAT_RELEASE_S = 0.11   # how fast the flash fades
 BASS_GATE = 0.45        # bass below this share of its recent peak stays dark (at sensitivity 1)
-SCREEN_DARK = 40.0      # screen colours dimmer than this blend towards the picked colour
-
-
-def screen_palette(screen, color, n):
-    """Screen colours at full brightness, so the music alone decides how bright
-    the LEDs are. Dark parts of the screen have no real hue, so they fade
-    towards the picked colour instead of flickering."""
-    if screen is None:
-        return np.tile(color, (n, 1))
-    peak = screen.max(1, keepdims=True)
-    full = screen * (255.0 / np.maximum(peak, 1e-6))
-    w = np.clip(peak / SCREEN_DARK, 0, 1)
-    return full * w + color * (1 - w)
 
 
 class AudioSource:
@@ -145,9 +132,9 @@ class AudioSource:
             self.bass_prev, self.last_block = bass, now
         return self.envelope
 
-    def colors(self, uv, style, trigger, sensitivity, color, t, dt, screen=None):
-        """screen: (n, 3) colours at the screen edges, for the "screen" style;
-        None falls back to the picked colour."""
+    def colors(self, uv, style, trigger, sensitivity, color, t, dt, cover=None):
+        """cover: the album cover's colour, for the "cover" style; None (no
+        cover available) falls back to the picked colour."""
         n = len(uv)
         if trigger != "all":
             level = self._bass_envelope(dt, trigger, sensitivity)
@@ -161,10 +148,10 @@ class AudioSource:
                 level = np.interp(d * (BANDS - 1), np.arange(BANDS), lv)
                 return hsv_to_rgb(d * 0.75 + t * 0.02, 1.0, level)
             level = float(lv[:3].max())  # pulse on the bass
+        if style == "cover":
+            style, color = "color", color if cover is None else cover
         if style == "color":
             return np.tile(color * level, (n, 1))
-        if style == "screen":
-            return screen_palette(screen, color, n) * level
         return np.tile(hsv_to_rgb(t * 0.05, 1.0, level), (n, 1))
 
     def close(self):
